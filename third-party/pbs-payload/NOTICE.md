@@ -10,11 +10,11 @@ Manager's library on the console. PS5 MCP and PBS communicate only over HTTP.
 
 | Field | Value |
 | --- | --- |
-| Release | `v0.4.0-beta.6` (pre-release, 2026-11-11) |
-| Source commit | `c5ed4840d96f9679eecdb560d7d57ebec6e233a9` |
-| File | `PBS-Payload-0.4.0-beta.6-ps5.elf` |
-| SHA256 | `5f7bde34491b80f31b08095790e20f405de82b4646aa4349a69cfc59d5e4772f` |
-| Download | <https://github.com/seregonwar/PBS-Payload/releases/download/v0.4.0-beta.6/PBS-Payload-0.4.0-beta.6-ps5.elf> |
-| Corresponding source | <https://github.com/seregonwar/PBS-Payload/tree/v0.4.0-beta.6> |
+| Release | `v0.4.0-beta.11` (pre-release, 2026-11-29) |
+| Source commit | `b45ad67da864476f1c58b4a4f543e7932ea827a5` |
+| File | `PBS-Payload-0.4.0-beta.11-ps5.elf` |
+| SHA256 | `3986700ed0f2f93c126f06966ba0c128b685026a0ca58cc7018484d73ded8bbd` |
+| Download | <https://github.com/seregonwar/PBS-Payload/releases/download/v0.4.0-beta.11/PBS-Payload-0.4.0-beta.11-ps5.elf> |
+| Corresponding source | <https://github.com/seregonwar/PBS-Payload/tree/v0.4.0-beta.11> |
 
 To change the pinned release, update `VERSION` and `SHA256` in `src/ps5mcp/pbs.py` and this table together.

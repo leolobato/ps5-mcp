@@ -157,11 +157,15 @@ final class PBSConnection {
 /// `media`, and readers wait for it, so a slow decoder slows the socket instead of queuing frames.
 final class PBSSource: FrameSource {
     let name = "pbs"
-    static let defaultPort = 9999
+    /// PBS v0.4.0-beta.7 and later listen on 7520; older builds on 9999, still tried when no port was chosen.
+    static let defaultPort = 7520
+    static let legacyPort = 9999
     private static let maxVideoPacket = 8 * 1024 * 1024
     private static let maxAudioPacket = 1024 * 1024
 
-    private let port: Int
+    /// The ports to try, in order; `port` is the last one that answered.
+    private let ports: [Int]
+    private var port: Int
     private let managerPort: Int
     private let sink: FrameSink
     private let media = DispatchQueue(label: "pbs.media", qos: .userInteractive)
@@ -203,6 +207,7 @@ final class PBSSource: FrameSource {
 
     init(host: String, port: Int, sink: FrameSink, managerPort: Int = 8084) {
         self.host = host
+        self.ports = port == Self.defaultPort ? [port, Self.legacyPort] : [port]
         self.port = port
         self.managerPort = managerPort
         self.sink = sink
@@ -265,7 +270,7 @@ final class PBSSource: FrameSource {
     /// Asks PBS to stop capturing and exit, as the button on its own page does. `done` runs on the main queue;
     /// false means PBS did not answer, usually because it is not running.
     func stopPayload(done: @escaping (Bool) -> Void) {
-        let host = currentHost(), port = port
+        let host = currentHost(), port = currentPort()
         DispatchQueue.global(qos: .userInitiated).async {
             let answered = PBSConnection.perform(host: host, port: port, method: "POST", path: "/stop") != nil
             DispatchQueue.main.async { done(answered) }
@@ -325,6 +330,7 @@ final class PBSSource: FrameSource {
 
     private func alive(_ token: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return running && generation == token }
     private func currentHost() -> String { lock.lock(); defer { lock.unlock() }; return host }
+    private func currentPort() -> Int { lock.lock(); defer { lock.unlock() }; return port }
 
     private func wakeWaiters() { wake.lock(); wake.broadcast(); wake.unlock() }
 
@@ -337,10 +343,10 @@ final class PBSSource: FrameSource {
 
     /// Registered with the current address in one step, before any I/O: `stop` and `setHost` can then cancel it at
     /// every stage, and it can never outlive a change of address.
-    private func open(_ path: String, token: Int) -> PBSConnection? {
+    private func open(_ path: String, token: Int, port chosen: Int? = nil) -> PBSConnection? {
         lock.lock()
         guard running, generation == token else { lock.unlock(); return nil }
-        let connection = PBSConnection(host: host, port: port, path: path)
+        let connection = PBSConnection(host: host, port: chosen ?? port, path: path)
         connections.append(connection)
         lock.unlock()
         if connection.open() { return connection }
@@ -374,9 +380,19 @@ final class PBSSource: FrameSource {
         return bytes
     }
 
+    /// Read from the port that answered last, then the others; the one that answers carries the streams.
     private func configuration(_ token: Int) -> Configuration? {
-        guard let connection = open("/config.json", token: token) else { return nil }
-        defer { forget(connection) }
+        let last = currentPort()
+        for candidate in [last] + ports.filter({ $0 != last }) {
+            guard let connection = open("/config.json", token: token, port: candidate) else { continue }
+            defer { forget(connection) }
+            lock.lock(); port = candidate; lock.unlock()
+            return Self.configuration(connection)
+        }
+        return nil
+    }
+
+    private static func configuration(_ connection: PBSConnection) -> Configuration? {
         guard let body = connection.readToEnd(limit: 64 * 1024),
               let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
               let sps = Self.hex(object["sps"] as? String), let pps = Self.hex(object["pps"] as? String) else { return nil }
@@ -392,7 +408,8 @@ final class PBSSource: FrameSource {
     private func videoLoop(_ token: Int) {
         var delivered = false
         while alive(token) {
-            let waiting = "Waiting for PBS at \(currentHost()):\(port). Load the PBS payload on the console."
+            let ports = ports.map(String.init).joined(separator: " or ")
+            let waiting = "Waiting for PBS at \(currentHost()):\(ports). Load the PBS payload on the console."
             guard let config = configuration(token), let stream = open("/frames", token: token) else {
                 publish(delivered ? .reconnecting : .connecting, issue: waiting)
                 pause(2)
@@ -502,7 +519,7 @@ final class PBSSource: FrameSource {
         guard now - lastKeyframeRequest >= 1 else { lock.unlock(); return }
         lastKeyframeRequest = now
         lock.unlock()
-        let host = currentHost(), port = port
+        let host = currentHost(), port = currentPort()
         DispatchQueue.global(qos: .utility).async {
             _ = PBSConnection.perform(host: host, port: port, method: "POST", path: "/video/keyframe")
         }

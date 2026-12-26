@@ -265,7 +265,7 @@ class FFmpegCapture:
         return reason
 
 
-PBS_PORT = 9999
+PBS_PORT = 7520
 START_CODE = b"\x00\x00\x00\x01"
 ACCESS_UNIT_DELIMITER = START_CODE + b"\x09\xf0"
 

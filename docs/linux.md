@@ -238,14 +238,14 @@ export PS5MCP_ALLOW_CONSOLE=1
 uv run ps5mcp capture start
 ```
 
-The hub reads `/config.json` and `/frames` from PBS on port 9999 (`PS5MCP_PBS_PORT` to change it), decodes the
+The hub reads `/config.json` and `/frames` from PBS on port 7520 (`PS5MCP_PBS_PORT` to change it), decodes the
 H.264 stream with one FFmpeg process and serves the JPEG frames like any other source: `snapshot`, the browser
 viewer, `wait_for` and `wait_for_change` all work. PBS audio is not read. Each picture PBS sends is decoded as soon
 as it arrives, so a still screen still yields its newest frame.
 
 A new PBS stream starts at the encoder's next keyframe, which can take a few seconds; the first frame of each
 connection is allowed 10 s before it counts as stale. When PBS stops or the stream drops, `capture_error` says
-"Waiting for PBS at HOST:9999" and the hub reconnects by itself once PBS answers. Decoding 1080p60 to JPEG uses
+"Waiting for PBS at HOST:7520" and the hub reconnects by itself once PBS answers. Decoding 1080p60 to JPEG uses
 about one CPU core. On the console, 1080p at about 55 fps was seen.
 
 ## Freshness, timestamps and recovery

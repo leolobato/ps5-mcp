@@ -14,10 +14,10 @@ from pathlib import Path
 
 from . import capture
 
-VERSION = "0.4.0-beta.6"
+VERSION = "0.4.0-beta.11"
 NAME = f"PBS-Payload-{VERSION}-ps5.elf"
 URL = f"https://github.com/seregonwar/PBS-Payload/releases/download/v{VERSION}/{NAME}"
-SHA256 = "5f7bde34491b80f31b08095790e20f405de82b4646aa4349a69cfc59d5e4772f"
+SHA256 = "3986700ed0f2f93c126f06966ba0c128b685026a0ca58cc7018484d73ded8bbd"
 MAX_BYTES = 16 << 20
 
 
