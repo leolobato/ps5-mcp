@@ -175,7 +175,7 @@ def start(host: str, firmware: str | None, elf: Path | None = None, timeout: flo
         _snapshot(run, "before", evidence)
         before = {e["name"] for e in console.listdir(LOG_DIR)}
         filename = "ps5mcp-padd.elf"
-        console.request(8084, "/manage:upload", {"filename": filename}, raw, {"Content-Type": "application/octet-stream"})
+        console.request(8084, "/manage:upload", {"filename": filename, "mode": "replace"}, raw, {"Content-Type": "application/octet-stream"})
         paths = json.loads(console.request(8084, "/list_payloads", method="GET"))["payloads"]
         matches = [path for path in paths if path.endswith("/" + filename)]
         if len(matches) != 1:

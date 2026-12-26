@@ -340,7 +340,8 @@ final class RemotePlaySetupClient {
             try authorizeMutation()
             helperSession = helper; Self.helperSessions[host] = helper
             var upload = URLRequest(url: url(port: 8084, path: "/manage:upload",
-                query: [URLQueryItem(name: "filename", value: "ps5mcp-remoteplay-setup.elf")]))
+                query: [URLQueryItem(name: "filename", value: "ps5mcp-remoteplay-setup.elf"),
+                        URLQueryItem(name: "mode", value: "replace")]))
             upload.httpMethod = "POST"; upload.httpBody = payload
             upload.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             request(upload, generation: token) { [self] result in

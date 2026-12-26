@@ -222,7 +222,7 @@ private func fails<T>(_ result: Result<T, Error>) -> Error {
                 return (200, json(["ok": true]))
             case "/manage:upload":
                 precondition(request.url!.port == 8084 && request.value(forHTTPHeaderField: "Authorization") == nil)
-                precondition(request.httpMethod == "POST" && request.url!.query == "filename=ps5mcp-remoteplay-setup.elf")
+                precondition(request.httpMethod == "POST" && request.url!.query == "filename=ps5mcp-remoteplay-setup.elf&mode=replace")
                 precondition(body(request) == (try! RemotePlaySetupClient.personalizedPayload(payload, token: deployedToken)))
                 precondition(body(request).range(of: RemotePlaySetupClient.tokenMarker) == nil)
                 return (200, Data())

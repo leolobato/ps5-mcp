@@ -45,7 +45,7 @@ def install_elf(host: str, path: Path, run: bool, progress: Progress) -> str:
     console = Console(host)
     raw = path.read_bytes()
     progress(f"uploading {path.name} ({len(raw)} bytes) to Payload Manager")
-    console.request(8084, "/manage:upload", {"filename": path.name}, raw, {"Content-Type": "application/octet-stream"})
+    console.request(8084, "/manage:upload", {"filename": path.name, "mode": "replace"}, raw, {"Content-Type": "application/octet-stream"})
     payloads = json.loads(console.request(8084, "/list_payloads", method="GET"))["payloads"]
     matches = [p for p in payloads if p.endswith("/" + path.name)]
     if len(matches) != 1:
