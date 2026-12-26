@@ -90,6 +90,9 @@ class LinuxHub(NativeApp):
                 conflicts |= value is not None and str(value) != config.get(key)
             if (configured_stale := env.get("PS5MCP_VIDEO_STALE_S")) is not None:
                 conflicts |= float(configured_stale) != status.get("stale_after_s")
+            if actual == "pbs" and env.get("PS5MCP_PBS_PORT") is not None:
+                from .video import pbs_port_from_environment
+                conflicts |= pbs_port_from_environment() != config.get("pbs_port")
             if port:
                 conflicts |= status.get("viewer_url") != f"http://127.0.0.1:{port}/"
             if host is not None:

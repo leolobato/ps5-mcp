@@ -35,7 +35,7 @@ struct PBSSourceTests {
                      == "/p/b/PBS-Payload-0.10.0-ps5.elf", "newest version not chosen")
         let arguments = CommandLine.arguments
         let sink = FrameSink(path: arguments[3], fps: 5)
-        let source = PBSSource(host: "127.0.0.1", port: Int(arguments[1])!, sink: sink, managerPort: Int(arguments[1])!)
+        let source = PBSSource(host: "127.0.0.1", ports: [Int(arguments[7])!, Int(arguments[1])!], sink: sink, managerPort: Int(arguments[1])!)
         source.start()
         spin(until: { source.status.videoReady }, "no first frame")
 
@@ -47,11 +47,11 @@ struct PBSSourceTests {
         precondition(stop(source), "a running PBS must answer stop")
         source.stop()
 
-        let empty = PBSSource(host: "127.0.0.1", port: Int(arguments[1])!, sink: sink, managerPort: Int(arguments[4])!)
+        let empty = PBSSource(host: "127.0.0.1", ports: [Int(arguments[1])!], sink: sink, managerPort: Int(arguments[4])!)
         precondition(load(empty) == .notInLibrary, "an empty library must say so")
-        let noManager = PBSSource(host: "127.0.0.1", port: Int(arguments[2])!, sink: sink, managerPort: Int(arguments[2])!)
+        let noManager = PBSSource(host: "127.0.0.1", ports: [Int(arguments[2])!], sink: sink, managerPort: Int(arguments[2])!)
         precondition(load(noManager) == .unreachable, "a missing Payload Manager must say so")
-        let legacy = PBSSource(host: "127.0.0.1", port: Int(arguments[5])!, sink: sink, managerPort: Int(arguments[5])!)
+        let legacy = PBSSource(host: "127.0.0.1", ports: [Int(arguments[5])!], sink: sink, managerPort: Int(arguments[5])!)
         precondition(load(legacy) == .started("PBS-Payload-0.1.0-ps5.elf"), "an older Payload Manager must get a GET load")
         var refused: PBSSource.LoadResult?
         PBSSource.loadPayload(host: "127.0.0.1", managerPort: Int(arguments[6])!) { refused = $0 }
@@ -59,7 +59,7 @@ struct PBSSourceTests {
         precondition(refused == .refused("Payload Manager refused to start PBS-Payload-0.1.0-ps5.elf (HTTP 400: Invalid payload name)."),
                      "a refused load must carry Payload Manager's answer: \(refused!)")
 
-        let missing = PBSSource(host: "127.0.0.1", port: Int(arguments[2])!, sink: sink)
+        let missing = PBSSource(host: "127.0.0.1", ports: [Int(arguments[2])!], sink: sink)
         precondition(!stop(missing), "a missing PBS must report no answer")
         print("pbs source checks passed")
     }

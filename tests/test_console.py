@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import io
+import json
 import sys
 import urllib.error
 from types import SimpleNamespace
@@ -126,3 +127,36 @@ def test_padd_start_through_the_app_shows_why_it_failed(capsys):
     assert cli._padd_via_app(App({"ok": False, "error": "padd stop is already running", "code": "padd_busy"}),
                              args) == 1
     assert capsys.readouterr().out.strip() == "padd start through the PS5 app failed: padd stop is already running"
+
+
+LOCAL = "/data/pldmgr/payloads/local"
+
+
+@pytest.mark.parametrize(("library", "mode"), [
+    ([], "keep_both"),
+    ([f"{LOCAL}/demo/demo-60fps.elf"], "replace"),
+    ([f"{LOCAL}/demo/demo-30fps.elf"], "keep_both"),  # same slot, another file
+    (["/data/pldmgr/payloads/repo/demo@1/demo-60fps.elf"], "keep_both"),
+])
+def test_installing_an_elf_only_replaces_the_same_filename(tmp_path, monkeypatch, library, mode):
+    from ps5mcp import installer
+    elf = tmp_path / "demo-60fps.elf"
+    elf.write_bytes(b"\x7fELF")
+    uploads = []
+
+    def request(self, port, path, query=None, *args, **kwargs):
+        if path == "/manage:upload":
+            uploads.append(query)
+            return b""
+        return json.dumps({"payloads": [f"{LOCAL}/demo/demo-60fps.elf"] if uploads else library}).encode()
+
+    monkeypatch.setattr(Console, "request", request)
+    installer.install("ps5", elf, progress=lambda _: None)
+    assert uploads == [{"filename": "demo-60fps.elf", "mode": mode}]
+
+
+def test_installing_an_elf_never_deletes_the_payload_in_its_first_slot():
+    from ps5mcp import installer
+    library = [f"{LOCAL}/demo/demo-30fps.elf", f"{LOCAL}/demo-2/demo-60fps.elf"]
+    with pytest.raises(RuntimeError, match=r"would delete demo-30fps\.elf"):
+        installer._upload_mode(library, "demo-60fps.elf")

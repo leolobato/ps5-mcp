@@ -219,7 +219,7 @@ final class Hub {
                 source = UnavailableSource()
                 captureIssue = missingHost
             } else {
-                let pbs = PBSSource(host: host, port: config.pbsPort, sink: sink)
+                let pbs = PBSSource(host: host, ports: config.pbsPort.map { [$0] } ?? PBSSource.defaultPorts, sink: sink)
                 pbs.onStatus = { [weak self, weak pbs] status in
                     guard let self, let pbs, self.source === pbs else { return }
                     self.captureIssue = status.issue

@@ -63,6 +63,7 @@ class FakePBS:
         self.library: list[str] = []  # what /list_payloads reports, as Payload Manager does
         self.legacy_manager = False  # Payload Manager before 0.6.3: loads by GET, no request marker
         self.refuse_load = False  # Payload Manager answers a load with 400
+        self.not_pbs = False  # another service: every GET is an HTML page with status 200
         self.audio_packets = 0
         self.audio_down = False  # /audio ends and refuses, while /frames goes on
         self.stopping = threading.Event()
@@ -106,7 +107,9 @@ class FakePBS:
             def do_GET(self):
                 fake.requests.append(f"GET {self.path}")
                 try:
-                    if self.path == "/config.json":
+                    if fake.not_pbs:
+                        self.reply(200, "<html></html>")
+                    elif self.path == "/config.json":
                         body = json.dumps({"platform": "PS5", "width": 1920, "height": 1080, "fps": 60,
                                            "sps": fake.sps.hex(), "pps": fake.pps.hex(),
                                            "audio": {"codec": "pcm_f32le", "channels": 2, "rate": 48000, "bits": 32}})
@@ -316,17 +319,20 @@ def test_load_reconnect_and_stop_payload(pbs, tmp_path):
     legacy.library, legacy.legacy_manager = [library], True
     refusing = FakePBS(pbs.sps, pbs.pps, pbs.picture)
     refusing.library, refusing.refuse_load = [library], True
+    other = FakePBS(pbs.sps, pbs.pps, pbs.picture)  # answers on the first port tried, but is not PBS
+    other.not_pbs = True
     try:
         result = subprocess.run([str(binary), str(pbs.port), str(closed_port), str(tmp_path / "latest.jpg"), str(empty.port),
-                                 str(legacy.port), str(refusing.port)],
+                                 str(legacy.port), str(refusing.port), str(other.port)],
                                 check=False, capture_output=True, text=True, timeout=60)
     finally:
-        for fake in (empty, legacy, refusing):
+        for fake in (empty, legacy, refusing, other):
             fake.stop()
     assert result.returncode == 0, result.stdout + result.stderr
     assert "pbs source checks passed" in result.stdout
     assert pbs.requests.count("GET /frames") >= 2  # reconnect opened a new stream
     assert pbs.requests.count("POST /stop") == 1
+    assert set(other.requests) == {"GET /config.json"}  # streams, keyframes and stop go to the port that is PBS
     assert pbs.requests.count(f"POST /loadpayload:{library}") == 1  # Payload Manager 0.6.3 accepted it at once
     assert not [request for request in pbs.requests if request.startswith("GET /loadpayload")]
     assert [r for r in legacy.requests if "/loadpayload" in r] == [f"POST /loadpayload:{library}", f"GET /loadpayload:{library}"]

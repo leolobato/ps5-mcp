@@ -157,13 +157,12 @@ final class PBSConnection {
 /// `media`, and readers wait for it, so a slow decoder slows the socket instead of queuing frames.
 final class PBSSource: FrameSource {
     let name = "pbs"
-    /// PBS v0.4.0-beta.7 and later listen on 7520; older builds on 9999, still tried when no port was chosen.
-    static let defaultPort = 7520
-    static let legacyPort = 9999
+    /// Tried when no port was chosen: PBS v0.4.0-beta.7 and later listen on 7520, older builds on 9999.
+    static let defaultPorts = [7520, 9999]
     private static let maxVideoPacket = 8 * 1024 * 1024
     private static let maxAudioPacket = 1024 * 1024
 
-    /// The ports to try, in order; `port` is the last one that answered.
+    /// The ports to try, in order; `port` is the one that last carried video.
     private let ports: [Int]
     private var port: Int
     private let managerPort: Int
@@ -205,10 +204,10 @@ final class PBSSource: FrameSource {
         if first { self.notifyStatus() }
     }
 
-    init(host: String, port: Int, sink: FrameSink, managerPort: Int = 8084) {
+    init(host: String, ports: [Int], sink: FrameSink, managerPort: Int = 8084) {
         self.host = host
-        self.ports = port == Self.defaultPort ? [port, Self.legacyPort] : [port]
-        self.port = port
+        self.ports = ports
+        self.port = ports[0]
         self.managerPort = managerPort
         self.sink = sink
         _ = decoder
@@ -256,6 +255,7 @@ final class PBSSource: FrameSource {
     /// Follows a new console address; the readers notice the closed streams and reconnect.
     func setHost(_ host: String) {
         lock.lock()
+        if self.host != host { port = ports[0] }
         self.host = host
         let open = connections
         connections = []
@@ -343,10 +343,10 @@ final class PBSSource: FrameSource {
 
     /// Registered with the current address in one step, before any I/O: `stop` and `setHost` can then cancel it at
     /// every stage, and it can never outlive a change of address.
-    private func open(_ path: String, token: Int, port chosen: Int? = nil) -> PBSConnection? {
+    private func open(_ path: String, token: Int, port: Int) -> PBSConnection? {
         lock.lock()
         guard running, generation == token else { lock.unlock(); return nil }
-        let connection = PBSConnection(host: host, port: chosen ?? port, path: path)
+        let connection = PBSConnection(host: host, port: port, path: path)
         connections.append(connection)
         lock.unlock()
         if connection.open() { return connection }
@@ -360,6 +360,8 @@ final class PBSSource: FrameSource {
     }
 
     private struct Configuration {
+        /// Where it was read; its streams come from the same port.
+        var port: Int
         var sps: Data
         var pps: Data
         var audioCodec: String?
@@ -380,23 +382,22 @@ final class PBSSource: FrameSource {
         return bytes
     }
 
-    /// Read from the port that answered last, then the others; the one that answers carries the streams.
+    /// Read from the port that last carried video, then the others, until one answers as PBS does.
     private func configuration(_ token: Int) -> Configuration? {
         let last = currentPort()
         for candidate in [last] + ports.filter({ $0 != last }) {
             guard let connection = open("/config.json", token: token, port: candidate) else { continue }
             defer { forget(connection) }
-            lock.lock(); port = candidate; lock.unlock()
-            return Self.configuration(connection)
+            if let result = Self.configuration(connection, port: candidate) { return result }
         }
         return nil
     }
 
-    private static func configuration(_ connection: PBSConnection) -> Configuration? {
+    private static func configuration(_ connection: PBSConnection, port: Int) -> Configuration? {
         guard let body = connection.readToEnd(limit: 64 * 1024),
               let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
               let sps = Self.hex(object["sps"] as? String), let pps = Self.hex(object["pps"] as? String) else { return nil }
-        var result = Configuration(sps: sps, pps: pps)
+        var result = Configuration(port: port, sps: sps, pps: pps)
         if let audio = object["audio"] as? [String: Any] {
             result.audioCodec = audio["codec"] as? String
             result.audioChannels = audio["channels"] as? Int ?? 0
@@ -410,11 +411,12 @@ final class PBSSource: FrameSource {
         while alive(token) {
             let ports = ports.map(String.init).joined(separator: " or ")
             let waiting = "Waiting for PBS at \(currentHost()):\(ports). Load the PBS payload on the console."
-            guard let config = configuration(token), let stream = open("/frames", token: token) else {
+            guard let config = configuration(token), let stream = open("/frames", token: token, port: config.port) else {
                 publish(delivered ? .reconnecting : .connecting, issue: waiting)
                 pause(2)
                 continue
             }
+            lock.lock(); port = config.port; lock.unlock()
             let start = Data([0, 0, 0, 1])
             media.sync {
                 decoder.reset()
@@ -465,7 +467,7 @@ final class PBSSource: FrameSource {
         while alive(token) {
             guard let config = configuration(token), let codec = config.audioCodec,
                   codec == "pcm_f32le" || codec == "pcm_s16le", config.audioChannels > 0, config.audioRate > 0,
-                  let stream = open("/audio", token: token) else {
+                  let stream = open("/audio", token: token, port: config.port) else {
                 pause(2)
                 continue
             }

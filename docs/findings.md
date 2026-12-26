@@ -91,7 +91,9 @@ Two services on the console do the file work. **Payload Manager** (port 8084) ke
 `/manage:upload` adds one, `/list_payloads` lists them and `/loadpayload:<path>` runs one. `padd start` and
 `ps5mcp install` (for `.elf`) use it. Since 0.6.3 it refuses uploads and loads without an `X-PLDMGR-Request: 1` header
 and takes `/loadpayload:` only as POST; older versions load by GET, so the tools try POST first. It also answers a re-upload of a filename already in the library with 500 ("Failed to receive or save request") unless the
-upload says `mode=replace` (its UI also offers `new` and `keep_both`), so every upload passes `mode=replace`. **PS5 Web File Manager** (port 8888, itself a payload) lists and transfers
+upload says `mode=replace` (its UI also offers `new` and `keep_both`), so `padd start` and the Remote Play setup pass `mode=replace`.
+The slot a file goes to is its name up to the first version-like part, so `replace` for `demo-60fps.elf` deletes `demo-30fps.elf`: `ps5mcp install`
+only replaces the same filename and otherwise passes `keep_both`. **PS5 Web File Manager** (port 8888, itself a payload) lists and transfers
 files and installs packages. The app's game/app list and `ps5mcp install` (for `.pkg`) use it.
 
 - Web File Manager runs one task at a time. `/api/download/prepare` and `/api/upload/prepare` create a task, and the

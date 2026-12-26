@@ -15,6 +15,7 @@ import pytest
 from PIL import Image
 
 from ps5mcp.capture import CaptureError
+from ps5mcp.linux import video
 from ps5mcp.linux.backend import LinuxHub
 from ps5mcp.linux.hub import Hub
 from ps5mcp.linux.video import ACCESS_UNIT_DELIMITER, PBSCapture, VideoConfig, pbs_parameter_sets
@@ -264,3 +265,60 @@ def test_hub_streams_pbs_when_console_access_is_enabled(tmp_path, monkeypatch, p
         assert hub.read_frame().jpeg.startswith(b"\xff\xd8")
     finally:
         hub.video_capture.stop()
+
+
+def closed_port():
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        return reserved.getsockname()[1]
+
+
+@pytest.mark.parametrize("first", ["closed", "not PBS"])
+def test_default_ports_fall_back_to_the_one_that_is_pbs(tmp_path, monkeypatch, pbs, first):
+    other = FakePBS({"sps": "", "pps": ""})
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    unusable = other.port if first == "not PBS" else closed_port()
+    monkeypatch.setattr(video, "PBS_PORTS", (unusable, pbs.port))
+    source = PBSCapture(VideoConfig("pbs", stale_s=0.6, retry_s=0.1), tmp_path / "latest.jpg", "127.0.0.1")
+    source.start()
+    try:
+        assert wait(lambda: source.info()["frame_sequence"] > 0)
+        assert source.info()["pbs"]["port"] == pbs.port and other.streams == 0
+    finally:
+        source.stop()
+        other.shutdown()
+        other.server_close()
+
+
+def test_a_chosen_port_is_the_only_one_tried(tmp_path, monkeypatch, pbs):
+    port = closed_port()
+    monkeypatch.setattr(video, "PBS_PORTS", (port, pbs.port))
+    source = PBSCapture(VideoConfig("pbs", retry_s=0.1), tmp_path / "latest.jpg", "127.0.0.1", port)
+    source.start()
+    try:
+        assert wait(lambda: f"127.0.0.1:{port} (" in (source.info()["capture_error"] or ""))
+        time.sleep(0.5)
+        assert source.info()["capture_starts"] == 0 and pbs.streams == 0
+    finally:
+        source.stop()
+
+
+def test_default_ports_and_environment(monkeypatch):
+    assert video.PBS_PORTS == (7520, 9999)
+    assert video.pbs_port_from_environment() is None
+    monkeypatch.setenv("PS5MCP_PBS_PORT", "9999")
+    assert video.pbs_port_from_environment() == 9999
+    monkeypatch.setenv("PS5MCP_PBS_PORT", "0")
+    with pytest.raises(CaptureError, match="1..65535"):
+        video.pbs_port_from_environment()
+
+
+def test_start_refuses_a_running_hub_on_another_pbs_port(tmp_path, monkeypatch):
+    status = {"pid": 7, "source": "pbs", "video_config": {"source": "pbs", "pbs_port": 7520}, "pad": {"enabled": False}}
+    monkeypatch.setattr(LinuxHub, "status", lambda self: status)
+    assert LinuxHub(tmp_path).start() == 7
+    monkeypatch.setenv("PS5MCP_PBS_PORT", "7520")
+    assert LinuxHub(tmp_path).start() == 7
+    monkeypatch.setenv("PS5MCP_PBS_PORT", "9999")
+    with pytest.raises(CaptureError, match="different capture settings"):
+        LinuxHub(tmp_path).start()

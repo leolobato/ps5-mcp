@@ -265,14 +265,17 @@ class FFmpegCapture:
         return reason
 
 
-PBS_PORT = 7520
+PBS_PORTS = (7520, 9999)  # v0.4.0-beta.7 and later, then older builds; tried when no port was chosen
 START_CODE = b"\x00\x00\x00\x01"
 ACCESS_UNIT_DELIMITER = START_CODE + b"\x09\xf0"
 
 
 def pbs_port_from_environment():
+    """The port chosen in PS5MCP_PBS_PORT, or None to try PBS_PORTS."""
+    if (value := os.environ.get("PS5MCP_PBS_PORT")) is None:
+        return None
     try:
-        port = int(os.environ.get("PS5MCP_PBS_PORT", PBS_PORT))
+        port = int(value)
         if not 1 <= port <= 65535:
             raise ValueError
     except ValueError:
@@ -366,10 +369,12 @@ class PBSCapture(FFmpegCapture):
     # A new PBS stream begins at the encoder's next IDR, which was seen to take over 3 s.
     startup_s = 10.0
 
-    def __init__(self, config: VideoConfig, latest: Path, host: str, port: int = PBS_PORT):
+    def __init__(self, config: VideoConfig, latest: Path, host: str, port: int | None = None):
         super().__init__(config, latest)
-        self.host, self.port = host, port
-        self.error = f"Connecting to PBS at {host}:{port}"
+        self.host = host
+        self.ports = (port,) if port else PBS_PORTS
+        self.port = self.ports[0]  # the one that last carried video
+        self.error = f"Connecting to PBS at {self._address()}"
         self.stream = None
         self.feeder = None
         self.stream_error = None
@@ -380,23 +385,39 @@ class PBSCapture(FFmpegCapture):
         info["pbs"] = {"host": self.host, "port": self.port, "size": self.parameters}
         return info
 
+    def _address(self):
+        return f"{self.host}:{' or '.join(map(str, self.ports))}"
+
     def _waiting(self, detail):
-        return (f"Waiting for PBS at {self.host}:{self.port} ({detail}). Load the PBS payload on the console: "
+        return (f"Waiting for PBS at {self._address()} ({detail}). Load the PBS payload on the console: "
                 "ps5mcp get-pbs --run")
 
+    def _open(self, port):
+        with contextlib.closing(PBSStream(self.host, port, "/config.json")) as reply:
+            config = json.loads(reply.read_to_end(64 * 1024))
+        if not isinstance(config, dict):
+            raise CaptureError("PBS /config.json is not an object")
+        parameters = pbs_parameter_sets(config)
+        stream = PBSStream(self.host, port, "/frames", read_s=self.startup_s)
+        self.port = port
+        self.parameters = (f"{config['width']}x{config['height']}"
+                           if isinstance(config.get("width"), int) and isinstance(config.get("height"), int)
+                           else None)
+        return parameters, stream
+
     def _launch(self):
-        try:
-            with contextlib.closing(PBSStream(self.host, self.port, "/config.json")) as reply:
-                config = json.loads(reply.read_to_end(64 * 1024))
-            if not isinstance(config, dict):
-                raise CaptureError("PBS /config.json is not an object")
-            parameters = pbs_parameter_sets(config)
-            self.parameters = (f"{config['width']}x{config['height']}"
-                               if isinstance(config.get("width"), int) and isinstance(config.get("height"), int)
-                               else None)
-            stream = PBSStream(self.host, self.port, "/frames", read_s=self.startup_s)
-        except (OSError, ValueError) as exc:
-            raise CaptureError(self._waiting(str(exc) or type(exc).__name__)) from None
+        errors = []
+        for port in sorted(self.ports, key=lambda port: port != self.port):
+            if self.stopped.is_set():
+                raise CaptureError("PBS capture stopped")
+            try:
+                parameters, stream = self._open(port)
+                break
+            except (OSError, ValueError, CaptureError) as exc:
+                errors.append((port, str(exc) or type(exc).__name__))
+        else:
+            detail = errors[0][1] if len(errors) == 1 else "; ".join(f"{port}: {error}" for port, error in errors)
+            raise CaptureError(self._waiting(detail))
         try:
             process = subprocess.Popen(self.config.command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, bufsize=0)

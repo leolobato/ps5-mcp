@@ -35,7 +35,8 @@ struct Config {
     var autoAssign = ProcessInfo.processInfo.environment["PS5MCP_AUTO_ASSIGN"] != "0"
     /// Remote Play asks the console for its on-screen keyboard (MCP type_text). PS5MCP_RP_KEYBOARD=0 turns it off.
     #if PS5MCP_PBS
-    var pbsPort = Int(ProcessInfo.processInfo.environment["PS5MCP_PBS_PORT"] ?? "") ?? PBSSource.defaultPort
+    /// Nil tries PBSSource.defaultPorts; a chosen port is the only one tried.
+    var pbsPort = Int(ProcessInfo.processInfo.environment["PS5MCP_PBS_PORT"] ?? "")
     #endif
     var remotePlayKeyboard = ProcessInfo.processInfo.environment["PS5MCP_RP_KEYBOARD"] != "0"
     /// Baked into Info.plist by the Makefile: the repo (for the padd CLI and its archive) and uv.
@@ -62,7 +63,7 @@ struct Config {
             case "--linux-hub": linuxHub = value; linuxHubGiven = true; i += 1
             case "--port": port = UInt16(value) ?? PMCP.port; i += 1
             #if PS5MCP_PBS
-            case "--pbs-port": pbsPort = Int(value) ?? PBSSource.defaultPort; i += 1
+            case "--pbs-port": pbsPort = Int(value); i += 1
             #endif
             case "--firmware": firmware = value; i += 1
             case "--repo": repo = value; i += 1

@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
+import re
 import time
 import urllib.parse
 from collections.abc import Callable
@@ -45,7 +46,8 @@ def install_elf(host: str, path: Path, run: bool, progress: Progress) -> str:
     console = Console(host)
     raw = path.read_bytes()
     progress(f"uploading {path.name} ({len(raw)} bytes) to Payload Manager")
-    console.request(8084, "/manage:upload", {"filename": path.name, "mode": "replace"}, raw, {"Content-Type": "application/octet-stream"})
+    mode = _upload_mode(json.loads(console.request(8084, "/list_payloads", method="GET"))["payloads"], path.name)
+    console.request(8084, "/manage:upload", {"filename": path.name, "mode": mode}, raw, {"Content-Type": "application/octet-stream"})
     payloads = json.loads(console.request(8084, "/list_payloads", method="GET"))["payloads"]
     matches = [p for p in payloads if p.endswith("/" + path.name)]
     if len(matches) != 1:
@@ -55,6 +57,20 @@ def install_elf(host: str, path: Path, run: bool, progress: Progress) -> str:
     progress(f"running {matches[0]}")
     console.load_payload(matches[0])
     return f"installed and started {path.name} ({matches[0]})"
+
+
+def _upload_mode(payloads: list[str], name: str) -> str:
+    """How to upload `name` without losing another payload. Payload Manager 0.6.3 keeps one payload per slot and names
+    the slot after the file up to its first version-like part, so `replace` for demo-60fps.elf would delete
+    demo-30fps.elf: it is only used when the slot holds the same filename. `keep_both` adds slots demo-2, demo-3..."""
+    local = [p.rsplit("/", 2) for p in payloads if "/local/" in p]
+    slots = [slot for _, slot, file in local if file == name]
+    if not slots:
+        return "keep_both"
+    base = re.sub(r"-\d+$", "", slots[0])
+    if other := next((file for _, slot, file in local if slot == base and file != name), None):
+        raise RuntimeError(f"replacing {name} would delete {other} from Payload Manager; delete the old {name} there first")
+    return "replace"
 
 
 def install_pkg(host: str, path: Path, progress: Progress, timeout: float) -> str:
